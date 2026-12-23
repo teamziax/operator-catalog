@@ -10,7 +10,8 @@ from pathlib import Path
 import yaml
 
 from redis_bundle import BUNDLE, DIGEST, DIRECTORY, OPERATOR, PACKAGE, render
-from release import CATALOG, catalog_patch
+
+CATALOG = "quay.io/ziax/operator-catalog"
 
 
 def published(run, namespace, repository, pipeline, branch):
@@ -25,29 +26,35 @@ def published(run, namespace, repository, pipeline, branch):
             or labels["pipelinesascode.tekton.dev/original-prname"] != pipeline
             or labels["pipelinesascode.tekton.dev/event-type"] != "push"
             or labels["pipelinesascode.tekton.dev/repository"] != repository
-            or not re.fullmatch("[0-9a-f]{40}", revision) or results["published"] != revision):
+            or not re.fullmatch("[0-9a-f]{40}", revision) or params["push"] != "true"):
         raise ValueError(f"Expected a successful {pipeline} publication from {branch}")
-    return results, f"{revision[:12]}-{meta['uid']}"
+    return results, f"git-{revision}-{meta['uid']}"
 
 
-def pin(row, name, repo, tag):
-    key, ref, checksum = row.split()
-    if key != name or ref != f"{repo}:{tag}" or not re.fullmatch(DIGEST, checksum):
-        raise ValueError(f"Invalid {name} lock entry")
+def pin(result, repo, tag):
+    ref, checksum = result.split("@")
+    if ref != f"{repo}:{tag}" or not re.fullmatch(DIGEST, checksum):
+        raise ValueError(f"Unexpected image result for {repo}")
+    if subprocess.check_output(["crane", "digest", ref], text=True).strip() != checksum:
+        raise ValueError(f"Registry digest differs for {ref}")
     return f"{repo}@{checksum}"
 
 
+def lock_row(name, result):
+    ref, checksum = result.split("@")
+    return f"{name} {ref} {checksum}\n"
+
+
 def redis_release(run):
-    results, suffix = published(run, "rocket-ci", "rocket-data-platform", "redis-olm-push", "production")
-    lock = results["images-lock"]
-    operator_row, bundle_row = lock.splitlines()
-    version = operator_row.split()[1].split(":")[1].split("-")[0]
+    results, tag = published(run, "rocket-ci", "rocket-data-platform", "redis-olm-push", "production")
+    controller = pin(results["controller"], OPERATOR, tag)
+    bundle = pin(results["bundle"], BUNDLE, tag)
+    entry = render(bundle, controller)
+    version = entry["name"].removeprefix(f"{PACKAGE}.v")
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Expected a stable Redis version")
-    tag = f"{version}-{suffix}"
-    controller = pin(operator_row, "operator", OPERATOR, tag)
-    bundle = pin(bundle_row, "bundle", BUNDLE, tag)
-    return lock, version, render(version, bundle, controller)
+    lock = lock_row("operator", results["controller"]) + lock_row("bundle", results["bundle"])
+    return lock, version, entry
 
 
 def alpha_head(index):
@@ -77,12 +84,24 @@ def stage(version, entry, base):
     subprocess.run(["opm", "validate", "catalog"], check=True)
 
 
+def catalog_patch(image):
+    # Apply only to the existing Ziax CatalogSource during the first dev handover.
+    return [
+        {"op": "test", "path": "/spec/image", "value": f"{CATALOG}:latest"},
+        {"op": "test", "path": "/spec/updateStrategy", "value": {"registryPoll": {"interval": "10m"}}},
+        {"op": "replace", "path": "/spec/image", "value": image},
+        {"op": "remove", "path": "/spec/updateStrategy"},
+    ]
+
+
 def collect(redis_lock, version, entry, run, destination):
-    results, suffix = published(run, "ziax-ci", "operator-catalog", "operator-catalog-push", "master")
-    catalog = pin(results["images-lock"], "catalog", CATALOG, f"git-{suffix}")
-    if (json.loads(results["catalog-pin"]) != catalog_patch(catalog)
-            or not re.fullmatch(DIGEST, results["base-digest"])):
-        raise ValueError("Invalid catalog handoff")
+    results, tag = published(run, "ziax-ci", "operator-catalog", "operator-catalog-push", "master")
+    catalog = pin(results["catalog"], CATALOG, tag)
+    config = json.loads(subprocess.check_output(["crane", "config", catalog]))
+    previous = config["config"]["Labels"]["com.ziax.catalog.previous-digest"]
+    latest = subprocess.check_output(["crane", "digest", f"{CATALOG}:latest"], text=True).strip()
+    if not re.fullmatch(DIGEST, previous) or latest != previous:
+        raise ValueError("Shared catalog changed since validation. Review the new base.")
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "catalog.tar"
         subprocess.run(["crane", "export", catalog, archive], check=True)
@@ -101,10 +120,10 @@ def collect(redis_lock, version, entry, run, destination):
     package.mkdir(parents=True)
     for filename, data in files.items():
         (package / filename).write_bytes(data)
-    lock = redis_lock + "\n" + results["images-lock"] + "\n"
+    lock = redis_lock + lock_row("catalog", results["catalog"])
     (destination / "images.lock").write_text(lock)
-    (destination / "catalog-pin.json").write_text(results["catalog-pin"] + "\n")
-    (destination / "base.digest").write_text(results["base-digest"] + "\n")
+    (destination / "catalog-pin.json").write_text(json.dumps(catalog_patch(catalog), indent=2) + "\n")
+    (destination / "base.digest").write_text(previous + "\n")
     print(lock)
 
 

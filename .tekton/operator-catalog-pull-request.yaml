@@ -9,10 +9,9 @@ metadata:
       "ci/**".pathChanged() || ".tekton/**".pathChanged())
     pipelinesascode.tekton.dev/pipeline: ".tekton/pipelines/operator-catalog.yaml"
     pipelinesascode.tekton.dev/max-keep-runs: "5"
-    # Sum the three steps' CPU and memory requests and ephemeral storage limits.
     kueue.konflux-ci.dev/requests-cpu: 1600m
-    kueue.konflux-ci.dev/requests-memory: 4608Mi
-    kueue.konflux-ci.dev/requests-ephemeral-storage: 19Gi
+    kueue.konflux-ci.dev/requests-memory: 4384Mi
+    kueue.konflux-ci.dev/requests-ephemeral-storage: 24Gi
 spec:
   pipelineRef:
     name: operator-catalog
@@ -23,21 +22,30 @@ spec:
       value: "{{ revision }}"
     - name: branch
       value: "{{ target_branch }}"
-    - name: event
-      value: "{{ event_type }}"
+    - name: push
+      value: "false"
   timeouts:
     pipeline: 60m
   taskRunTemplate:
     serviceAccountName: build
+    podTemplate:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
   taskRunSpecs:
-    - pipelineTaskName: release
-      podTemplate:
-        hostUsers: false
-        automountServiceAccountToken: false
-        securityContext:
-          runAsUser: 1000
-          runAsGroup: 1000
-          fsGroup: 1000
+    - pipelineTaskName: catalog
+      stepSpecs:
+        - name: prepare
+          computeResources:
+            requests: {cpu: 500m, memory: 2Gi, ephemeral-storage: 1Gi}
+            limits: {cpu: "4", memory: 2Gi, ephemeral-storage: 5Gi}
+        - name: build
+          computeResources:
+            requests: {cpu: 500m, memory: 2Gi, ephemeral-storage: 2Gi}
+            limits: {cpu: "2", memory: 2Gi, ephemeral-storage: 10Gi}
   workspaces:
     - name: source
       emptyDir: {}
