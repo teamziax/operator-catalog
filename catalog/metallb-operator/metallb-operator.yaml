@@ -7,4 +7,4 @@ schema: olm.channel
 package: metallb-operator
 name: alpha
 entries:
-  - name: metallb-operator.v4.18.0-2025-08-25-142851
+  - name: metallb-operator.v4.18.0-2025-08-25-171011
