@@ -6,7 +6,6 @@ spec:
   params:
     - name: repo-url
     - name: revision
-    - name: branch
     - name: push
       default: "false"
   workspaces:
@@ -40,15 +39,12 @@ spec:
           value: $(params.push)
         - name: DOCKERFILE
           value: catalog.Containerfile
-        - name: BUILD_ARG_FILES
-          value: ["BASE_DIGEST=base.digest"]
         - name: PREPARE
           value: |
             set -euo pipefail
             tools=$(mktemp -d)
+            trap 'rm -rf "$tools"' EXIT
             bash ci/tools.sh "$tools"
-            export PATH="$tools:$PATH" PYTHONPATH="$tools"
-            python3 -m unittest discover -s ci
+            export PATH="$tools:$PATH"
             opm validate catalog
-            python3 ci/redis_bundle.py
-            crane digest quay.io/ziax/operator-catalog:latest > base.digest
+            python3 ci/verify.py

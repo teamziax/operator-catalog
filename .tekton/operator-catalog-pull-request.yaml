@@ -20,8 +20,6 @@ spec:
       value: "{{ repo_url }}"
     - name: revision
       value: "{{ revision }}"
-    - name: branch
-      value: "{{ target_branch }}"
     - name: push
       value: "false"
   timeouts:
