@@ -24,13 +24,16 @@ head as `replaces`. Preserve existing versions. Run `opm validate catalog` and
 published bundle and checks that its image digests resolve. Historical tag-based
 entries are listed in the verifier.
 
-## Publish and promote
+## Publication
 
-Tekton uses the shared Buildah task to build the full catalog and its cache.
-Only a push to `master` gets the catalog robot. It publishes a unique
-`git-<commit>-<run-uid>` tag and leaves `latest` unchanged.
+Before merging, review the whole catalog diff. Clusters polling `latest` can
+pick up changes on their next refresh, including automatic OLM upgrades.
 
-Use the successful `ziax-ci` PipelineRun for the merged commit. Check its
-`catalog` result against `crane digest <repository:tag>`. Compare
-`opm render <repository@digest>` with the deployed catalog before promoting.
-Pin the reviewed digest in dev GitOps and promote that same digest after verification.
+Pull requests build without push credentials. On matching pushes to `master`,
+Tekton cancels superseded runs and uses the catalog robot to push the same
+Buildah image first as `git-<commit>-<run-uid>` and then as `latest`.
+The `catalog` result retains the unique tag and digest for that run.
+
+Check `crane digest quay.io/ziax/operator-catalog:latest` against the most recent
+successful push result. To roll back, revert the catalog change on `master`.
+Do not rerun an older push to republish a stale catalog.

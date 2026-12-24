@@ -8,6 +8,7 @@ metadata:
       ("catalog/**".pathChanged() || "catalog.Containerfile".pathChanged() ||
       "ci/**".pathChanged() || ".tekton/**".pathChanged())
     pipelinesascode.tekton.dev/pipeline: ".tekton/pipelines/operator-catalog.yaml"
+    pipelinesascode.tekton.dev/cancel-in-progress: "true"
     pipelinesascode.tekton.dev/max-keep-runs: "5"
     kueue.konflux-ci.dev/requests-cpu: 1600m
     kueue.konflux-ci.dev/requests-memory: 4384Mi
