@@ -1,0 +1,50 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: operator-catalog
+spec:
+  params:
+    - name: repo-url
+    - name: revision
+    - name: push
+      default: "false"
+  workspaces:
+    - name: source
+    - name: publisher
+      optional: true
+  results:
+    - name: catalog
+      value: $(tasks.catalog.results.IMAGE_URL)
+  tasks:
+    - name: catalog
+      taskRef:
+        resolver: cluster
+        params:
+          - {name: kind, value: task}
+          - {name: name, value: buildah}
+          - {name: namespace, value: ziax-ci}
+      workspaces:
+        - {name: source, workspace: source}
+        - {name: dockerconfig, workspace: publisher}
+      params:
+        - name: URL
+          value: $(params.repo-url)
+        - name: REVISION
+          value: $(params.revision)
+        - name: IMAGE
+          value: quay.io/ziax/operator-catalog
+        - name: TAGS
+          value: ["git-$(params.revision)-$(context.pipelineRun.uid)"]
+        - name: PUSH
+          value: $(params.push)
+        - name: DOCKERFILE
+          value: catalog.Containerfile
+        - name: PREPARE
+          value: |
+            set -euo pipefail
+            tools=$(mktemp -d)
+            trap 'rm -rf "$tools"' EXIT
+            bash ci/tools.sh "$tools"
+            export PATH="$tools:$PATH"
+            opm validate catalog
+            python3 ci/verify.py

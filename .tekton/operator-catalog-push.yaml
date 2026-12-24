@@ -1,0 +1,52 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: operator-catalog-push
+  annotations:
+    pipelinesascode.tekton.dev/on-cel-expression: >-
+      event == "push" && target_branch == "master" &&
+      ("catalog/**".pathChanged() || "catalog.Containerfile".pathChanged() ||
+      "ci/**".pathChanged() || ".tekton/**".pathChanged())
+    pipelinesascode.tekton.dev/pipeline: ".tekton/pipelines/operator-catalog.yaml"
+    pipelinesascode.tekton.dev/max-keep-runs: "5"
+    kueue.konflux-ci.dev/requests-cpu: 1600m
+    kueue.konflux-ci.dev/requests-memory: 4384Mi
+    kueue.konflux-ci.dev/requests-ephemeral-storage: 24Gi
+spec:
+  pipelineRef:
+    name: operator-catalog
+  params:
+    - name: repo-url
+      value: "{{ repo_url }}"
+    - name: revision
+      value: "{{ revision }}"
+    - name: push
+      value: "true"
+  timeouts:
+    pipeline: 60m
+  taskRunTemplate:
+    serviceAccountName: build
+    podTemplate:
+      hostUsers: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+  taskRunSpecs:
+    - pipelineTaskName: catalog
+      stepSpecs:
+        - name: prepare
+          computeResources:
+            requests: {cpu: 500m, memory: 2Gi, ephemeral-storage: 1Gi}
+            limits: {cpu: "4", memory: 2Gi, ephemeral-storage: 5Gi}
+        - name: build
+          computeResources:
+            requests: {cpu: 500m, memory: 2Gi, ephemeral-storage: 2Gi}
+            limits: {cpu: "2", memory: 2Gi, ephemeral-storage: 10Gi}
+  workspaces:
+    - name: source
+      emptyDir: {}
+    - name: publisher
+      secret:
+        secretName: quay-io-catalog-push
