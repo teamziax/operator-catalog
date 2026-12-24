@@ -14,3 +14,6 @@ entries:
     replaces: ziax-redis-operator.v2.0.3-9
   - name: ziax-redis-operator.v2.0.5
     replaces: ziax-redis-operator.v2.0.4
+  - name: ziax-redis-operator.v2.0.6
+    replaces: ziax-redis-operator.v2.0.5
+    skipRange: ">=2.0.4 <2.0.6"

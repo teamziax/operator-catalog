@@ -34,7 +34,7 @@ spec:
         - name: IMAGE
           value: quay.io/ziax/operator-catalog
         - name: TAGS
-          value: ["git-$(params.revision)-$(context.pipelineRun.uid)"]
+          value: ["git-$(params.revision)-$(context.pipelineRun.uid)", "latest"]
         - name: PUSH
           value: $(params.push)
         - name: DOCKERFILE
